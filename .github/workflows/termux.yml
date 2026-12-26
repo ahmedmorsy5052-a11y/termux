@@ -1,0 +1,29 @@
+name: termux-user
+on: workflow_dispatch
+env:
+  UID_NUM: "10"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: bootstrap
+        run: |
+          git clone --depth 1 https://github.com/termux/termux-packages
+          cd termux-packages
+          sed -i "s#/data/data/#/data/user/$UID_NUM/#g" scripts/properties.sh
+          ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures aarch64
+      - name: apk
+        run: |
+          git clone --depth 1 https://github.com/termux/termux-app
+          cd termux-app
+          sed -i "s#\"/data/data/\"#\"/data/user/$UID_NUM/\"#g" termux-shared/src/main/java/com/termux/shared/termux/TermuxConstants.java
+          sed -i 's/!PackageUtils.isCurrentUserThePrimaryUser(activity)/false/' app/src/main/java/com/termux/app/TermuxInstaller.java
+          sed -i '/dependsOn(downloadBootstraps)/d' app/build.gradle
+          sed -i "s/'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'/'arm64-v8a'/g" app/build.gradle
+          cp ../termux-packages/bootstrap-aarch64.zip app/src/main/cpp/
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: termux-apk
+          path: termux-app/app/build/outputs/apk/debug/*.apk
