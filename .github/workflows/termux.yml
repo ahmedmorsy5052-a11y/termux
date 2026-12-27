@@ -7,21 +7,40 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: patch-app
+        run: |
+          git clone --depth 1 https://github.com/termux/termux-app
+          cd termux-app
+          C=termux-shared/src/main/java/com/termux/shared/termux/TermuxConstants.java
+          I=app/src/main/java/com/termux/app/TermuxInstaller.java
+          grep -q '"/data/data/"' $C
+          grep -q '!PackageUtils.isCurrentUserThePrimaryUser(activity)' $I
+          grep -q 'dependsOn(downloadBootstraps)' app/build.gradle
+          grep -q "'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'" app/build.gradle
+          sed -i "s#\"/data/data/\"#\"/data/user/$UID_NUM/\"#g" $C
+          sed -i 's/!PackageUtils.isCurrentUserThePrimaryUser(activity)/false/' $I
+          sed -i '/dependsOn(downloadBootstraps)/d' app/build.gradle
+          sed -i "s/'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'/'arm64-v8a'/g" app/build.gradle
       - name: bootstrap
         run: |
           git clone --depth 1 https://github.com/termux/termux-packages
           cd termux-packages
           sed -i "s#/data/data/#/data/user/$UID_NUM/#g" scripts/properties.sh
+          chmod -R a+rwX .
           ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures aarch64
+          ls -l bootstrap-aarch64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bootstrap
+          path: termux-packages/bootstrap-aarch64.zip
       - name: apk
         run: |
-          git clone --depth 1 https://github.com/termux/termux-app
+          cp termux-packages/bootstrap-aarch64.zip termux-app/app/src/main/cpp/
           cd termux-app
-          sed -i "s#\"/data/data/\"#\"/data/user/$UID_NUM/\"#g" termux-shared/src/main/java/com/termux/shared/termux/TermuxConstants.java
-          sed -i 's/!PackageUtils.isCurrentUserThePrimaryUser(activity)/false/' app/src/main/java/com/termux/app/TermuxInstaller.java
-          sed -i '/dependsOn(downloadBootstraps)/d' app/build.gradle
-          sed -i "s/'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'/'arm64-v8a'/g" app/build.gradle
-          cp ../termux-packages/bootstrap-aarch64.zip app/src/main/cpp/
           ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
